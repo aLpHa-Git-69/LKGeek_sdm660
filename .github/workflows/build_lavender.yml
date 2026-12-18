@@ -81,8 +81,10 @@ jobs:
             arch/arm64/configs/vendor/xiaomi/sdm660.config \
             arch/arm64/configs/vendor/xiaomi/lavender.config
 
-          # Set CPU cluster bitmasks + built-in WiFi (works without vendor wlan.ko) + ThinLTO
+          # Monolithic kernel (no loadable modules, matching LKGeek), disable Werror, set CPU bitmasks, built-in WiFi, ThinLTO
           scripts/config --file out/.config \
+            --disable MODULES \
+            --disable CC_WERROR \
             --set-val LITTLE_CPU_MASK 15 \
             --set-val BIG_CPU_MASK 240 \
             --enable QCA_CLD_WLAN \
@@ -167,7 +169,11 @@ jobs:
           flash_boot;
           EOF
 
-          ZIP_NAME="LKGeek-lavender-${GITHUB_SHA::7}.zip"
+          KSU_TAG=""
+          if [ "${{ inputs.enable_ksu }}" = "true" ]; then
+            KSU_TAG="-ksu"
+          fi
+          ZIP_NAME="LKGeek-lavender${KSU_TAG}-${GITHUB_SHA::7}.zip"
           echo "ZIP_NAME=$ZIP_NAME" >> "$GITHUB_ENV"
           (cd AnyKernel3 && zip -r9 "../$ZIP_NAME" .)
           ls -lh "$ZIP_NAME"
