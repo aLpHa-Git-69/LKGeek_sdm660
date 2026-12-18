@@ -85,6 +85,8 @@ jobs:
           scripts/config --file out/.config \
             --disable MODULES \
             --disable CC_WERROR \
+            --enable DEBUG_FS \
+            --enable PROCESS_RECLAIM \
             --set-val LITTLE_CPU_MASK 15 \
             --set-val BIG_CPU_MASK 240 \
             --enable QCA_CLD_WLAN \
