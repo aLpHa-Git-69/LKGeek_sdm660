@@ -4,7 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       enable_ksu:
-        description: "Enable KernelSU (SukiSU-Ultra) + SuSFS"
+        description: "Enable KernelSU (SukiSU-Ultra)"
+        type: boolean
+        default: true
+        required: false
+      enable_susfs:
+        description: "Enable SuSFS"
         type: boolean
         default: false
         required: false
@@ -77,12 +82,14 @@ jobs:
 
           mkdir -p out
           scripts/kconfig/merge_config.sh -m -O out \
-            arch/arm64/configs/vendor/sdm660-perf_defconfig \
-            arch/arm64/configs/vendor/xiaomi/sdm660.config \
+            arch/arm64/configs/vendor/wayne-oss-perf_defconfig \
             arch/arm64/configs/vendor/xiaomi/lavender.config
 
-          # Monolithic kernel (no loadable modules, matching LKGeek), disable Werror, set CPU bitmasks, built-in WiFi, ThinLTO
+          # Enforce lavender base settings, monolithic built-in WiFi, optimizations, and safe defaults
           scripts/config --file out/.config \
+            --disable MACH_XIAOMI_WAYNE \
+            --enable MACH_XIAOMI_LAVENDER \
+            --enable INITRAMFS_IGNORE_SKIP_FLAG \
             --disable MODULES \
             --disable CC_WERROR \
             --disable BPF_LSM \
@@ -96,7 +103,22 @@ jobs:
             --set-val LITTLE_CPU_MASK 15 \
             --set-val BIG_CPU_MASK 240 \
             --enable QCA_CLD_WLAN \
+            --enable USERFAULTFD \
+            --enable DM_CRYPT \
+            --enable CC_OPTIMIZE_FOR_PERFORMANCE \
+            --enable POLLY_CLANG \
             --enable LTO_CLANG_THIN \
+            --disable DEFAULT_PIXIE \
+            --enable DEFAULT_BBR \
+            --set-str DEFAULT_TCP_CONG "bbr" \
+            --disable F2FS_REPORT_FAKE_KERNEL_VERSION \
+            --enable PANIC_ON_OOPS \
+            --set-val PANIC_TIMEOUT 5 \
+            --set-val RCU_PANIC_ON_STALL 1 \
+            --enable PSTORE_LAST_KMSG \
+            --enable PSTORE_DEFLATE_COMPRESS \
+            --enable PSTORE_DEFLATE_COMPRESS_DEFAULT \
+            --disable PSTORE_ZSTD_COMPRESS \
             --disable LOCALVERSION_AUTO \
             --set-str LOCALVERSION "-LKGeek-lavender"
 
@@ -104,7 +126,15 @@ jobs:
             scripts/config --file out/.config \
               --enable KSU \
               --enable KSU_MULTI_MANAGER_SUPPORT \
-              --disable KSU_MANUAL_HOOK \
+              --disable KSU_MANUAL_HOOK
+          else
+            scripts/config --file out/.config \
+              --disable KSU \
+              --disable KSU_MULTI_MANAGER_SUPPORT
+          fi
+
+          if [ "${{ inputs.enable_susfs }}" = "true" ]; then
+            scripts/config --file out/.config \
               --enable KSU_SUSFS \
               --enable KSU_SUSFS_SUS_PATH \
               --enable KSU_SUSFS_SUS_MOUNT \
@@ -115,6 +145,18 @@ jobs:
               --enable KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG \
               --enable KSU_SUSFS_OPEN_REDIRECT \
               --enable KSU_SUSFS_SUS_MAP
+          else
+            scripts/config --file out/.config \
+              --disable KSU_SUSFS \
+              --disable KSU_SUSFS_SUS_PATH \
+              --disable KSU_SUSFS_SUS_MOUNT \
+              --disable KSU_SUSFS_SUS_KSTAT \
+              --disable KSU_SUSFS_SPOOF_UNAME \
+              --disable KSU_SUSFS_ENABLE_LOG \
+              --disable KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
+              --disable KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG \
+              --disable KSU_SUSFS_OPEN_REDIRECT \
+              --disable KSU_SUSFS_SUS_MAP
           fi
 
           make "${MAKE_ARGS[@]}" olddefconfig
