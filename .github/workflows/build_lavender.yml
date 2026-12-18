@@ -85,6 +85,7 @@ jobs:
           scripts/config --file out/.config \
             --disable MODULES \
             --disable CC_WERROR \
+            --disable BPF_LSM \
             --disable SCSI_UFSHCD \
             --disable SCSI_UFSHCD_PLATFORM \
             --disable SCSI_UFS_QCOM \
