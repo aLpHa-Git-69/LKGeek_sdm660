@@ -126,15 +126,18 @@ jobs:
             scripts/config --file out/.config \
               --enable KSU \
               --enable KSU_MULTI_MANAGER_SUPPORT \
-              --disable KSU_MANUAL_HOOK
+              --disable KSU_TRACEPOINT_HOOK
           else
             scripts/config --file out/.config \
               --disable KSU \
-              --disable KSU_MULTI_MANAGER_SUPPORT
+              --disable KSU_MULTI_MANAGER_SUPPORT \
+              --disable KSU_MANUAL_HOOK \
+              --disable KSU_TRACEPOINT_HOOK
           fi
 
           if [ "${{ inputs.enable_susfs }}" = "true" ]; then
             scripts/config --file out/.config \
+              --disable KSU_MANUAL_HOOK \
               --enable KSU_SUSFS \
               --enable KSU_SUSFS_SUS_PATH \
               --enable KSU_SUSFS_SUS_MOUNT \
@@ -157,6 +160,9 @@ jobs:
               --disable KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG \
               --disable KSU_SUSFS_OPEN_REDIRECT \
               --disable KSU_SUSFS_SUS_MAP
+            if [ "${{ inputs.enable_ksu }}" = "true" ]; then
+              scripts/config --file out/.config --enable KSU_MANUAL_HOOK
+            fi
           fi
 
           make "${MAKE_ARGS[@]}" olddefconfig
