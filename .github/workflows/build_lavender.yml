@@ -75,13 +75,16 @@ jobs:
             CROSS_COMPILE_ARM32=arm-linux-gnueabi-
           )
 
-          make "${MAKE_ARGS[@]}" \
-            vendor/sdm660-perf_defconfig \
-            vendor/xiaomi/sdm660.config \
-            vendor/xiaomi/lavender.config
+          mkdir -p out
+          scripts/kconfig/merge_config.sh -m -O out \
+            arch/arm64/configs/vendor/sdm660-perf_defconfig \
+            arch/arm64/configs/vendor/xiaomi/sdm660.config \
+            arch/arm64/configs/vendor/xiaomi/lavender.config
 
-          # Build WiFi into Image so ROMs without vendor wlan.ko (e.g. LineageOS 13) work out of the box
+          # Set CPU cluster bitmasks + built-in WiFi (works without vendor wlan.ko) + ThinLTO
           scripts/config --file out/.config \
+            --set-val LITTLE_CPU_MASK 15 \
+            --set-val BIG_CPU_MASK 240 \
             --enable QCA_CLD_WLAN \
             --enable LTO_CLANG_THIN \
             --disable LOCALVERSION_AUTO \
