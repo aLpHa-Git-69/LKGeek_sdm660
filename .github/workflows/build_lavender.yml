@@ -85,6 +85,11 @@ jobs:
           scripts/config --file out/.config \
             --disable MODULES \
             --disable CC_WERROR \
+            --disable SCSI_UFSHCD \
+            --disable SCSI_UFSHCD_PLATFORM \
+            --disable SCSI_UFS_QCOM \
+            --disable SCSI_UFS_CRYPTO \
+            --disable SCSI_UFS_CRYPTO_QTI \
             --enable DEBUG_FS \
             --enable PROCESS_RECLAIM \
             --set-val LITTLE_CPU_MASK 15 \
