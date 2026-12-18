@@ -1,0 +1,182 @@
+name: Build Lavender Kernel (4.19)
+
+on:
+  workflow_dispatch:
+    inputs:
+      enable_ksu:
+        description: "Enable KernelSU (SukiSU-Ultra) + SuSFS"
+        type: boolean
+        default: false
+        required: false
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout kernel source (with KernelSU submodule)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          submodules: recursive
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            bc bison flex build-essential ccache cpio zip unzip \
+            gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi \
+            libssl-dev libelf-dev python3 python-is-python3 curl tar
+
+      - name: Cache AOSP clang-r416183b
+        id: cache-clang
+        uses: actions/cache@v4
+        with:
+          path: ~/clang-r416183b
+          key: aosp-clang-r416183b-v1
+
+      - name: Download AOSP clang-r416183b
+        if: steps.cache-clang.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/clang-r416183b
+          curl -fSL "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/tags/android-12.1.0_r27/clang-r416183b.tar.gz" \
+            | tar -xz -C ~/clang-r416183b
+          ~/clang-r416183b/bin/clang --version
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: ccache-lavender-${{ github.run_id }}
+          restore-keys: |
+            ccache-lavender-
+
+      - name: Configure and compile kernel for lavender
+        run: |
+          export PATH="$HOME/clang-r416183b/bin:$PATH"
+          export CCACHE_DIR="$HOME/.ccache"
+          export CCACHE_MAXSIZE="2G"
+          export CCACHE_COMPRESS=1
+          export CCACHE_NOHASHDIR=1
+          export CCACHE_BASEDIR="$PWD"
+          export CCACHE_SLOPPINESS="file_macro,time_macros,include_file_mtime,include_file_ctime"
+          export KBUILD_BUILD_USER="LKGeek"
+          export KBUILD_BUILD_HOST="lavender"
+
+          ccache -z
+
+          MAKE_ARGS=(
+            O=out
+            ARCH=arm64
+            SUBARCH=arm64
+            LLVM=1
+            LLVM_IAS=1
+            CC="ccache clang"
+            CROSS_COMPILE=aarch64-linux-gnu-
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+          )
+
+          make "${MAKE_ARGS[@]}" \
+            vendor/sdm660-perf_defconfig \
+            vendor/xiaomi/sdm660.config \
+            vendor/xiaomi/lavender.config
+
+          # Build WiFi into Image so ROMs without vendor wlan.ko (e.g. LineageOS 13) work out of the box
+          scripts/config --file out/.config \
+            --enable QCA_CLD_WLAN \
+            --enable LTO_CLANG_THIN \
+            --disable LOCALVERSION_AUTO \
+            --set-str LOCALVERSION "-LKGeek-lavender"
+
+          if [ "${{ inputs.enable_ksu }}" = "true" ]; then
+            scripts/config --file out/.config \
+              --enable KSU \
+              --enable KSU_MULTI_MANAGER_SUPPORT \
+              --disable KSU_MANUAL_HOOK \
+              --enable KSU_SUSFS \
+              --enable KSU_SUSFS_SUS_PATH \
+              --enable KSU_SUSFS_SUS_MOUNT \
+              --enable KSU_SUSFS_SUS_KSTAT \
+              --enable KSU_SUSFS_SPOOF_UNAME \
+              --enable KSU_SUSFS_ENABLE_LOG \
+              --enable KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
+              --enable KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG \
+              --enable KSU_SUSFS_OPEN_REDIRECT \
+              --enable KSU_SUSFS_SUS_MAP
+          fi
+
+          make "${MAKE_ARGS[@]}" olddefconfig
+
+          UTS=$(make -s "${MAKE_ARGS[@]}" kernelrelease)
+          echo "UTS_RELEASE=$UTS"
+          echo "UTS_RELEASE=$UTS" >> "$GITHUB_ENV"
+
+          JOBS=$(( $(nproc) + 2 ))
+          make "${MAKE_ARGS[@]}" -j"$JOBS" dtbs Image.gz-dtb
+
+          echo "=== ccache stats ==="
+          ccache -s
+          ls -lh out/arch/arm64/boot/Image.gz-dtb out/arch/arm64/boot/Image.gz
+          ls -lh out/arch/arm64/boot/dts/vendor/qcom/sdm660-mtp-lavender.dtb
+          grep -E 'CONFIG_MACH_XIAOMI_LAVENDER|CONFIG_QCA_CLD_WLAN|CONFIG_EROFS_FS=|CONFIG_PSI=|CONFIG_USERFAULTFD=|CONFIG_QPNP_HAPTIC|CONFIG_KSU=' out/.config || true
+
+      - name: Package AnyKernel3 flashable zip
+        run: |
+          git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git AnyKernel3
+          rm -rf AnyKernel3/.git AnyKernel3/.github AnyKernel3/README.md
+          cp out/arch/arm64/boot/Image.gz-dtb AnyKernel3/
+
+          cat << 'EOF' | sed 's/^          //' > AnyKernel3/anykernel.sh
+          ### AnyKernel3 Ramdisk Mod Script
+          ## osm0sis @ xda-developers
+
+          ### AnyKernel setup
+          properties() { '
+          kernel.string=LKGeek-sdm660 for Redmi Note 7 (lavender)
+          do.devicecheck=1
+          do.modules=0
+          do.systemless=1
+          do.cleanup=1
+          do.cleanuponabort=0
+          device.name1=lavender
+          device.name2=
+          device.name3=
+          device.name4=
+          device.name5=
+          supported.versions=
+          supported.patchlevels=
+          supported.vendorpatchlevels=
+          '; } # end properties
+
+          ### AnyKernel install
+          boot_attributes() {
+          set_perm_recursive 0 0 755 644 $RAMDISK/*;
+          set_perm_recursive 0 0 750 750 $RAMDISK/init* $RAMDISK/sbin;
+          } # end attributes
+
+          BLOCK=/dev/block/bootdevice/by-name/boot;
+          IS_SLOT_DEVICE=0;
+          RAMDISK_COMPRESSION=auto;
+          PATCH_VBMETA_FLAG=auto;
+
+          . tools/ak3-core.sh;
+
+          split_boot;
+          flash_boot;
+          EOF
+
+          ZIP_NAME="LKGeek-lavender-${GITHUB_SHA::7}.zip"
+          echo "ZIP_NAME=$ZIP_NAME" >> "$GITHUB_ENV"
+          (cd AnyKernel3 && zip -r9 "../$ZIP_NAME" .)
+          ls -lh "$ZIP_NAME"
+
+      - name: Upload kernel artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: lavender-kernel-${{ github.sha }}
+          path: |
+            ${{ env.ZIP_NAME }}
+            out/arch/arm64/boot/Image.gz-dtb
+            out/arch/arm64/boot/Image.gz
+            out/arch/arm64/boot/dts/vendor/qcom/sdm660-mtp-lavender.dtb
+            out/.config
+          retention-days: 14
