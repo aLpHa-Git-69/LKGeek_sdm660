@@ -1,1 +1,0 @@
-../../KernelSU/kernel/setup.sh
